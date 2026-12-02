@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.21)
+project(G321AudioEffect LANGUAGES CXX)
+
+add_library(G321AudioEffect SHARED G321AudioEffect.cpp G321AudioEffect.def)
+target_compile_features(G321AudioEffect PRIVATE cxx_std_20)
+target_link_libraries(G321AudioEffect PRIVATE ole32 uuid advapi32)
+if(MSVC)
+    set_property(TARGET G321AudioEffect PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_compile_options(G321AudioEffect PRIVATE /W4 /permissive-)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(G321EqualizerTest EqualizerTest.cpp)
+    target_compile_features(G321EqualizerTest PRIVATE cxx_std_20)
+    add_test(NAME g321_equalizer_response COMMAND G321EqualizerTest)
+endif()

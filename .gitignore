@@ -3,6 +3,7 @@ bin/
 obj/
 dist/
 artifacts/
+/outputs/
 G321 Studio.exe
 G321 Studio Setup.exe
 EqualizerAPO-*-1.4.2.exe

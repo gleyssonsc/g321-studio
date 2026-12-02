@@ -66,8 +66,11 @@
   <data name="RtDirectEqUpdateFailed" xml:space="preserve">
     <value>Could not update direct EQ. {0}</value>
   </data>
-  <data name="RtEnableEqualizerApo" xml:space="preserve">
-    <value>Enable Equalizer APO on the G321 LIGHTSPEED output and turn on Windows audio enhancements.</value>
+  <data name="RtEnableEqualizer" xml:space="preserve">
+    <value>Enable a compatible EQ component on the G321 LIGHTSPEED output and turn on Windows audio enhancements.</value>
+  </data>
+  <data name="RtStudioEffectMissing" xml:space="preserve">
+    <value>Could not open the G321 Studio audio effect settings.</value>
   </data>
   <data name="RtEqGainCount" xml:space="preserve">
     <value>A value is required for each equalizer band.</value>

@@ -1,0 +1,4 @@
+LIBRARY G321AudioEffect
+EXPORTS
+    DllGetClassObject
+    DllCanUnloadNow

@@ -20,6 +20,11 @@ internal static class StudioText
         {
             using var key = Registry.CurrentUser.OpenSubKey(SettingsKey);
             language = key?.GetValue("Language") as string;
+            if (language is null)
+            {
+                using var machine = Registry.LocalMachine.OpenSubKey(SettingsKey);
+                language = machine?.GetValue("Language") as string;
+            }
         }
         catch (Exception ex) when (ex is IOException or SecurityException or UnauthorizedAccessException)
         {

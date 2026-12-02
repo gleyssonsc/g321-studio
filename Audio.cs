@@ -45,14 +45,22 @@ internal static class AudioDevices
 
 internal sealed class AudioRoute : IDisposable
 {
-    private readonly MMDevice input;
-    private readonly MMDevice output;
+    private readonly MMDevice? input;
+    private readonly MMDevice? output;
+    private readonly LightspeedVoice? lightspeed;
     private readonly WasapiCapture? capture;
     private readonly VoicePlayback? playback;
     private bool disposed;
 
     public AudioRoute(string inputId, string outputId, Func<float> monitorLevel, Action<Exception> onFailure)
     {
+        if (LightspeedConnection.ShareReceiver(inputId, outputId))
+        {
+            lightspeed = LightspeedVoice.TryStart(inputId, outputId, monitorLevel, onFailure);
+            if (lightspeed is not null)
+                return;
+        }
+
         using var enumerator = new MMDeviceEnumerator();
         input = enumerator.GetDevice(inputId);
         try
@@ -121,6 +129,12 @@ internal sealed class AudioRoute : IDisposable
             return;
 
         disposed = true;
+
+        if (lightspeed is not null)
+        {
+            lightspeed.Dispose();
+            return;
+        }
         try
         {
             capture?.Dispose();
@@ -133,8 +147,8 @@ internal sealed class AudioRoute : IDisposable
             }
             finally
             {
-                input.Dispose();
-                output.Dispose();
+                input?.Dispose();
+                output?.Dispose();
             }
         }
     }

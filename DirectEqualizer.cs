@@ -1,5 +1,7 @@
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
+using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -10,6 +12,7 @@ namespace G321Studio;
 internal sealed class DirectEqualizer
 {
     private const string ApoRegistryPath = @"SOFTWARE\EqualizerAPO";
+    private const string StudioApoRegistryPath = @"SOFTWARE\G321Studio\AudioEffect";
     private const string RenderRegistryPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render";
     private const string DisableEffectsKey = "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
     private const string EffectKey = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
@@ -19,13 +22,19 @@ internal sealed class DirectEqualizer
     private const string EndBlock = "# END G321 Studio";
     private const string InactiveFilters = "# G321 Studio EQ desativado\r\n";
     private static readonly Guid PostMixClsid = new("EC1CC9CE-FAED-4822-828A-82A81A6F018F");
+    private static readonly Guid StudioApoClsid = new("2DF9E5CF-61B4-4D00-AD08-CF534B071603");
     private static readonly Regex IncludeBlock = new(
         @"^# BEGIN G321 Studio\r?\nDevice: all\r?\nInclude: g321-studio\.txt\r?\n# END G321 Studio(?:\r?\n|$)",
         RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
     private readonly string endpointGuid;
-    private readonly string configPath;
-    private readonly string filtersPath;
+    private readonly string? configPath;
+    private readonly string? filtersPath;
+
+    [MemberNotNullWhen(false, nameof(configPath), nameof(filtersPath))]
+    public bool UsesStudioEffect => configPath is null;
+
+    private DirectEqualizer(Guid endpointGuid) => this.endpointGuid = endpointGuid.ToString("B");
 
     private DirectEqualizer(string directory, Guid endpointGuid)
     {
@@ -37,11 +46,6 @@ internal sealed class DirectEqualizer
     public static DirectEqualizer? For(Endpoint endpoint)
     {
         using var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-        using var apo = registry.OpenSubKey(ApoRegistryPath);
-        if (apo?.GetValue("ConfigPath") is not string directory || !Path.IsPathFullyQualified(directory) ||
-            !File.Exists(Path.Combine(directory, "config.txt")))
-            return null;
-
         try
         {
             using var endpoints = new MMDeviceEnumerator();
@@ -62,6 +66,20 @@ internal sealed class DirectEqualizer
             if (effects is null || IsDisabled(effects.GetValue(DisableEffectsKey)))
                 return null;
 
+            if (Guid.TryParse(effects.GetValue($"{EffectKey},7") as string, out Guid nativeClsid) &&
+                nativeClsid == StudioApoClsid)
+            {
+                using var studio = registry.OpenSubKey(StudioApoRegistryPath);
+                return Guid.TryParse(studio?.GetValue("Endpoint") as string, out Guid registered) && registered == guid
+                    ? new DirectEqualizer(guid)
+                    : null;
+            }
+
+            using var apo = registry.OpenSubKey(ApoRegistryPath);
+            if (apo?.GetValue("ConfigPath") is not string directory || !Path.IsPathFullyQualified(directory) ||
+                !File.Exists(Path.Combine(directory, "config.txt")))
+                return null;
+
             // The Equalizer APO Device Selector uses GFX, MFX or EFX for its post-mix class.
             foreach (int property in new[] { 2, 6, 7 })
             {
@@ -79,6 +97,12 @@ internal sealed class DirectEqualizer
 
     public void Apply(EqParameters parameters)
     {
+        if (UsesStudioEffect)
+        {
+            WriteStudioCurve(parameters);
+            return;
+        }
+
         var filters = new StringBuilder().Append("# G321 Studio\r\n")
             .Append(FormattableString.Invariant($"Device: {endpointGuid}\r\nStage: post-mix\r\nChannel: all\r\nPreamp: {parameters.Preamp} dB\r\n"));
         for (int band = 0; band < EqParameters.Frequencies.Length; band++)
@@ -128,10 +152,39 @@ internal sealed class DirectEqualizer
 
     public void Clear()
     {
+        if (UsesStudioEffect)
+        {
+            WriteStudioCurve(null);
+            return;
+        }
+
         byte[]? current = ReadOptional(filtersPath);
         byte[] inactive = Encoding.UTF8.GetBytes(InactiveFilters);
         if (current is not null && !current.AsSpan().SequenceEqual(inactive))
             WriteAtomically(filtersPath, inactive, destinationExists: true);
+    }
+
+    private static void WriteStudioCurve(EqParameters? parameters)
+    {
+        var curve = new byte[(EqParameters.Frequencies.Length + 2) * sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(curve, 1);
+        if (parameters is not null)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(curve.AsSpan(sizeof(int)),
+                (int)MathF.Round(Math.Clamp(parameters.Preamp, -18, 12) * 100));
+            for (int band = 0; band < EqParameters.Frequencies.Length; band++)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(curve.AsSpan((band + 2) * sizeof(int)),
+                    (int)MathF.Round(Math.Clamp(parameters.Gains[band], -12, 12) * 100));
+            }
+        }
+
+        using var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var settings = registry.OpenSubKey(StudioApoRegistryPath + @"\Settings",
+            RegistryKeyPermissionCheck.ReadWriteSubTree,
+            System.Security.AccessControl.RegistryRights.QueryValues | System.Security.AccessControl.RegistryRights.SetValue)
+            ?? throw new IOException(StudioText.Get("RtStudioEffectMissing"));
+        settings.SetValue("Curve", curve, RegistryValueKind.Binary);
     }
 
     private static bool IsDisabled(object? value) => value switch

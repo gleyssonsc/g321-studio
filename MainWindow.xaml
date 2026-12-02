@@ -378,11 +378,7 @@
                                           SelectionChanged="DeviceSelectionChanged"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <DockPanel>
-                                    <TextBlock x:Name="MonitorValue" DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold"
-                                               Margin="4,0,0,0" TextAlignment="Right" Typography.NumeralAlignment="Tabular"/>
-                                    <TextBlock Text="{local:Text UiVolume}" Style="{StaticResource FieldLabel}"/>
-                                </DockPanel>
+                                <TextBlock Text="{local:Text UiVolume}" Style="{StaticResource FieldLabel}"/>
                                 <Slider x:Name="MonitorSlider" Height="36" Minimum="0" Maximum="300" TickFrequency="1"
                                         IsSnapToTickEnabled="True" ValueChanged="MonitorVolumeChanged"
                                         AutomationProperties.Name="{local:Text UiSidetoneVolumePercentage}"

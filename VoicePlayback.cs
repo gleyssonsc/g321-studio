@@ -59,8 +59,7 @@ internal sealed class VoicePlayback : IDisposable
             var scratch = new byte[capacity * format.BlockAlign];
             WaitHandle[] signals = [stop, ready];
 
-            uint taskIndex = 0;
-            IntPtr priority = AvSetMmThreadCharacteristics("Pro Audio", ref taskIndex);
+            IntPtr priority = EnterAudioThread();
             try
             {
                 if (stop.WaitOne(0))
@@ -87,8 +86,7 @@ internal sealed class VoicePlayback : IDisposable
             }
             finally
             {
-                if (priority != IntPtr.Zero)
-                    AvRevertMmThreadCharacteristics(priority);
+                ExitAudioThread(priority);
             }
         }
         catch (Exception error)
@@ -129,6 +127,18 @@ internal sealed class VoicePlayback : IDisposable
         stop.Set();
         worker.Join();
         stop.Dispose();
+    }
+
+    internal static IntPtr EnterAudioThread()
+    {
+        uint taskIndex = 0;
+        return AvSetMmThreadCharacteristics("Pro Audio", ref taskIndex);
+    }
+
+    internal static void ExitAudioThread(IntPtr priority)
+    {
+        if (priority != IntPtr.Zero)
+            AvRevertMmThreadCharacteristics(priority);
     }
 
     [DllImport("avrt.dll", EntryPoint = "AvSetMmThreadCharacteristicsW", CharSet = CharSet.Unicode)]

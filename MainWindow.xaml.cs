@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     private bool batteryReading;
     private int? displayedLightspeedPercent;
     private int? pendingLightspeedPercent;
-    private bool checkingLightspeed;
+    private bool checkingEqualizer;
     private Endpoint? defaultPlayback;
     private string? eqError;
     private string? monitorError;
@@ -188,24 +188,38 @@ public partial class MainWindow : Window
             StopEq();
         UpdateAudioStatus();
 
-        if (!preferences.EqEnabled || checkingLightspeed || directEq is not null ||
+        if (!preferences.EqEnabled || checkingEqualizer || directEq is not null ||
             OutputChoice.SelectedItem is not Endpoint output)
             return;
-        checkingLightspeed = true;
+        checkingEqualizer = true;
         try
         {
-            bool connected = await Task.Run(() => LightspeedConnection.HeadsetResponds(output.Id));
-            if (!connected || lifetime.IsCancellationRequested || !preferences.EqEnabled ||
+            var effect = LightspeedConnection.IsReceiverEndpoint(output.Id) ? DirectEqualizer.For(output) : null;
+            // The Studio effect can receive its curve before the headset wakes up.
+            if (effect?.UsesStudioEffect != true &&
+                !await Task.Run(() => LightspeedConnection.HeadsetResponds(output.Id)))
+                return;
+            if (lifetime.IsCancellationRequested || !preferences.EqEnabled ||
                 directEq is not null || !Equals(OutputChoice.SelectedItem, output))
                 return;
 
+            if (effect is null)
+            {
+                eqError = StudioText.Get("RtEnableEqualizer");
+                return;
+            }
+            effect.Apply(Volatile.Read(ref parameters));
+            directEq = effect;
             eqError = null;
-            StartEq(output);
-            UpdateAudioStatus();
+        }
+        catch (Exception ex)
+        {
+            eqError = StudioText.Format("RtDirectEqStartFailed", ex.Message);
         }
         finally
         {
-            checkingLightspeed = false;
+            checkingEqualizer = false;
+            UpdateAudioStatus();
         }
     }
 
@@ -368,7 +382,6 @@ public partial class MainWindow : Window
     private void UpdateMonitorGain()
     {
         Volatile.Write(ref monitorGain, (float)(MonitorSlider.Value / 100));
-        MonitorValue.Text = $"{MonitorSlider.Value:0}%";
     }
 
     private async void ToggleEq(object sender, RoutedEventArgs args)
@@ -380,26 +393,6 @@ public partial class MainWindow : Window
         SavePreferences();
         eqError = null;
         await RestoreAudioAsync();
-    }
-
-    private void StartEq(Endpoint output)
-    {
-        try
-        {
-            var effect = LightspeedConnection.IsReceiverEndpoint(output.Id) ? DirectEqualizer.For(output) : null;
-            if (effect is null)
-            {
-                eqError = StudioText.Get("RtEnableEqualizerApo");
-                return;
-            }
-
-            effect.Apply(Volatile.Read(ref parameters));
-            directEq = effect;
-        }
-        catch (Exception ex)
-        {
-            eqError = StudioText.Format("RtDirectEqStartFailed", ex.Message);
-        }
     }
 
     private void UpdateDirectFilters()
