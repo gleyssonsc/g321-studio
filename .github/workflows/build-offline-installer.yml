@@ -1,9 +1,6 @@
-name: Build offline Windows installer
+name: Build legacy offline Windows installer
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       sign_installer:
